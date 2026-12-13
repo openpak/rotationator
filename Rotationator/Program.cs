@@ -60,4 +60,9 @@ lastPhase.SetHandler(context =>
 });
 rootCommand.AddCommand(lastPhase);
 
-rootCommand.Invoke(args);
+if (args is ["festival", var template, var plan, var output])
+{
+    FestivalCommand.Run(template, plan, output);
+    return 0;
+}
+return rootCommand.Invoke(args);

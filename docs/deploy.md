@@ -88,3 +88,23 @@ state today.
 
 Step 4 can be done before 1 to 3 (the file is simply absent); it is left for go-live so the splatoon
 container is not restarted for nothing. The volume does not exist until the first run creates it.
+
+## Splatfest one-shot
+
+Run a separate one-shot with the same network, BOSS settings and data volume.
+Mount a copy of the [sample plan](../deploy/festival.example.json) and set
+`ROTATIONATOR_FESTIVAL_PLAN` to its absolute container path. Choose a fresh
+positive festival ID, two distinct short team names (12 characters maximum),
+three distinct stage IDs from 0 to 15 and four ordered UTC timestamps.
+The generator reads the previous Festival.byaml from optdat2, replaces its
+dates, teams, stages and news, and validates the output by reading it back.
+News uses the same English lines in every locale. Existing panel textures
+and team colours stay unchanged.
+
+The default is a dry run to /data/festival-next.byaml. Review that file first.
+For a planned event, repeat with ROTATIONATOR_PUBLISH_FESTIVAL=1 and a future
+start. ROTATIONATOR_DRY_RUN=1 always vetoes uploads. The three regional uploads
+are sequential. If one fails, retry the same plan and verify all three data IDs.
+Keep these options out of the weekly rotation timer. The festival uses separate
+files and never replaces schedule.json. OpenSplat reads the published event
+from BOSS starting at Announce. The console presentation still needs validation.
