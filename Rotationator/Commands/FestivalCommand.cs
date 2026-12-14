@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using OatmealDome.BinaryData;
 using OatmealDome.NinLib.Byaml;
@@ -59,8 +60,30 @@ public static class FestivalCommand
         ByamlFile.Save(output, fest, new ByamlSerializerSettings {
             ByteOrder = ByteOrder.BigEndian, SupportsBinaryData = false, Version = ByamlVersion.One
         });
+        FixStringOffsets(output);
         dynamic check = ByamlFile.Load(output);
         if (check["FestivalId"] != plan.Id || check["Teams"][1]["ShortName"]["USen"] != plan.Teams[1])
             throw new InvalidDataException("Festival round trip failed");
+    }
+
+    // NinLib 1.1.0 counts characters in the string table offsets. The Wii U
+    // indexes UTF-8 bytes. Walk the actual NUL-terminated strings, including
+    // the final end offset. Keys in this template are all ASCII.
+    private static void FixStringOffsets(string output)
+    {
+        byte[] file = File.ReadAllBytes(output);
+        int start = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(8));
+        if (file[start] != 0xc2) throw new InvalidDataException("Expected a BYAML string table");
+        int count = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(start)) & 0x00ffffff;
+        int cursor = start + 4 + 4 * (count + 1);
+        for (int i = 0; i <= count; i++)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(start + 4 + 4 * i), cursor - start);
+            if (i == count) break;
+            int end = Array.IndexOf(file, (byte)0, cursor);
+            if (end < 0) throw new InvalidDataException("Unterminated BYAML string");
+            cursor = end + 1;
+        }
+        File.WriteAllBytes(output, file);
     }
 }

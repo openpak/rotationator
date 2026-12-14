@@ -1,3 +1,4 @@
+import { texture } from './texture-fixture.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -65,7 +66,14 @@ test('HTTP API auth, dry-run, publish, serialization and isolation', async () =>
 		const runner = createFestivalRunner({
 			dataDir: dir,
 			apps: ['app1', 'app2', 'app3'],
+			aes: 'test', hmac: 'test',
+			requestFn: async url => ({ statusCode: 200, body: { arrayBuffer: async () => texture(url.split('/').pop(), 1020) } }),
+			decryptFn: content => ({ content }),
 			grpc: {
+				async listFilesWUP({ bossAppId }) {
+					return { files: ['HapTexture.bfres', 'PanelTexture.bfres'].map(name =>
+						({ bossAppId, name, dataId: 1n, hash: name })) };
+				},
 				async uploadFileWUP(req) {
 					uploads.push(req);
 					nextId++;
@@ -154,10 +162,10 @@ test('HTTP API auth, dry-run, publish, serialization and isolation', async () =>
 
 			const pubBody = await r2.json();
 			assert.equal(pubBody.dry_run, false);
-			assert.deepEqual(pubBody.data_ids, { app1: '9001', app2: '9002', app3: '9003' });
-			assert.equal(uploads.length, 3);
+			assert.deepEqual(pubBody.data_ids, { app1: '9003', app2: '9006', app3: '9009' });
+			assert.equal(uploads.length, 9);
 			assert.equal(uploads[0].taskId, 'optdat2');
-			assert.equal(uploads[0].name, 'Festival.byaml');
+			assert.deepEqual(uploads.slice(0, 3).map(u => u.name), ['HapTexture.bfres', 'PanelTexture.bfres', 'Festival.byaml']);
 
 			const cur1 = await (await fetch(`${base}/internal/v1/festival/current`, { headers: { 'X-Internal-Key': 'test-internal-secret-key' } })).json();
 			assert.equal(cur1.current.id, 2101);

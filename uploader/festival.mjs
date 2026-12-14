@@ -1,3 +1,4 @@
+import { publishFestivalFiles } from './textures.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -51,6 +52,10 @@ export function validatePlan(raw, { requireFutureStart = false, nowMs = Date.now
 	const id = parseIntStrict(pick(raw, 'Id', 'id'), 'id');
 	if (id <= 0 || id > 0x7fffffff) {
 		throw new ValidationError('id must be a positive 32-bit integer');
+	}
+
+	if (requireFutureStart && (id < 1000 || id > 9999)) {
+		throw new ValidationError('publishing requires a four-digit festival ID for the texture names');
 	}
 
 	const rawTeams = pick(raw, 'Teams', 'teams');
@@ -108,22 +113,18 @@ export function validatePlan(raw, { requireFutureStart = false, nowMs = Date.now
  * Ensures a plaintext seed file exists at targetPath by downloading and decrypting
  * the newest matching BOSS file when absent.
  */
-export async function ensureBossSeed({
-	grpc,
-	appId,
-	taskId,
-	filename,
-	targetPath,
-	npdiUrl,
-	npdiHost,
-	aes,
-	hmac,
-	requestFn,
-	decryptFn
-}) {
+export async function ensureBossSeed({ targetPath, ...options }) {
 	if (existsSync(targetPath)) return { seeded: false };
+	const { content, dataId } = await readBossFile(options);
+	const tmp = `${targetPath}.${randomUUID()}.tmp`;
+	writeFileSync(tmp, content);
+	renameSync(tmp, targetPath);
+	return { seeded: true, dataId };
+}
+
+export async function readBossFile({ grpc, appId, taskId, filename, npdiUrl, npdiHost, aes, hmac, requestFn, decryptFn }) {
 	if (!aes || !hmac) {
-		throw new Error(`no ${targetPath} and no ROTATIONATOR_WIIU_AES_KEY/HMAC_KEY to decrypt the served file`);
+		throw new Error(`missing ROTATIONATOR_WIIU_AES_KEY/HMAC_KEY to decrypt the served file`);
 	}
 	const { files } = await grpc.listFilesWUP({ bossAppId: appId, taskId, any: true });
 	const f = (files || []).filter(x => x.name === filename).sort((a, b) => Number(b.dataId - a.dataId))[0];
@@ -136,10 +137,26 @@ export async function ensureBossSeed({
 	}
 	const enc = Buffer.from(await r.body.arrayBuffer());
 	const { content } = decryptFn(enc, aes, hmac);
-	const tmp = `${targetPath}.${randomUUID()}.tmp`;
-	writeFileSync(tmp, content);
-	renameSync(tmp, targetPath);
-	return { seeded: true, dataId: String(f.dataId) };
+	return { content, dataId: String(f.dataId) };
+}
+
+export async function publishFestival(options, id, festival) {
+	const { grpc, apps } = options;
+	return publishFestivalFiles({
+		apps, id, festival,
+		async readFile(appId, filename) {
+			return (await readBossFile({ ...options, appId, taskId: 'optdat2', filename })).content;
+		},
+		async upload(bossAppId, name, data) {
+			const { file } = await grpc.uploadFileWUP({
+				taskId: 'optdat2', bossAppId, name, type: 'AppData',
+				supportedCountries: [], supportedLanguages: [], attributes: {},
+				nameEqualsDataId: false, data, notifyOnNew: ['app'], notifyLed: false
+			});
+			if (!file) throw new Error(`upload of ${name} to ${bossAppId} failed`);
+			return String(file.dataId);
+		}
+	});
 }
 
 export function readCurrentFestival(dataDir) {
@@ -232,26 +249,9 @@ export function createFestivalRunner({
 				if (!publish) {
 					return summary;
 				}
-				const dataIds = {};
-				for (const app of apps) {
-					const { file } = await grpc.uploadFileWUP({
-						taskId: 'optdat2',
-						bossAppId: app,
-						name: 'Festival.byaml',
-						type: 'AppData',
-						supportedCountries: [],
-						supportedLanguages: [],
-						attributes: {},
-						nameEqualsDataId: false,
-						data: buf,
-						notifyOnNew: ['app'],
-						notifyLed: false
-					});
-					if (!file) {
-						throw new Error(`upload to ${app} failed`);
-					}
-					dataIds[app] = String(file.dataId);
-				}
+				const dataIds = await publishFestival({
+					grpc, apps, npdiUrl, npdiHost, aes, hmac, requestFn, decryptFn
+				}, plan.Id, buf);
 				renameSync(next, last);
 				const current = {
 					...summary,

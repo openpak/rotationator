@@ -17,7 +17,7 @@ ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 WORKDIR /app
 COPY --from=build /out /app/rotationator
 COPY --from=deps /uploader/node_modules /app/uploader/node_modules
-COPY uploader/rotate.mjs uploader/festival.mjs uploader/server.mjs uploader/package.json /app/uploader/
+COPY uploader/rotate.mjs uploader/festival.mjs uploader/textures.mjs uploader/server.mjs uploader/package.json /app/uploader/
 RUN mkdir /data && chown 1000:1000 /data
 VOLUME /data
 USER 1000:1000

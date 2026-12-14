@@ -7,7 +7,7 @@ import { request } from 'undici';
 import { createChannel, createClient, Metadata } from 'nice-grpc';
 import { BossServiceDefinition } from '@pretendonetwork/grpc/boss/v2/boss_service';
 import { decryptWiiU } from '@pretendonetwork/boss-crypto';
-import { ensureBossSeed, validatePlan } from './festival.mjs';
+import { ensureBossSeed, validatePlan, publishFestival } from './festival.mjs';
 
 const env = (k, d) => process.env[k]?.trim() || d;
 
@@ -31,33 +31,19 @@ const grpc = createClient(BossServiceDefinition, createChannel(grpcHost), {
 	'*': { metadata: new Metadata({ 'X-API-Key': apiKey }) }
 });
 
-// The previous schedule: our own last output if we have one, otherwise the newest
-// VSSetting.byaml (or Festival.byaml) nn-boss serves for the first app.
-if (!existsSync(last)) {
-	try {
-		const res = await ensureBossSeed({
-			grpc,
-			appId: apps[0],
-			taskId,
-			filename,
-			targetPath: last,
-			npdiUrl,
-			npdiHost,
-			aes: env('ROTATIONATOR_WIIU_AES_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_AES_KEY')),
-			hmac: env('ROTATIONATOR_WIIU_HMAC_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_HMAC_KEY')),
-			requestFn: request,
-			decryptFn: decryptWiiU
-		});
-		if (res.seeded) console.log(`seeded ${last} from data ID ${res.dataId}`);
-	} catch (err) {
-		console.error(err.message);
-		process.exit(3);
-	}
-}
+const boss = {
+	grpc, apps, npdiUrl, npdiHost,
+	aes: env('ROTATIONATOR_WIIU_AES_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_AES_KEY')),
+	hmac: env('ROTATIONATOR_WIIU_HMAC_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_HMAC_KEY')),
+	requestFn: request, decryptFn: decryptWiiU
+};
+const res = await ensureBossSeed({ ...boss, appId: apps[0], taskId, filename, targetPath: last });
+if (res.seeded) console.log(`seeded ${last} from data ID ${res.dataId}`);
 
+let festivalId;
 if (festival) {
 	const plan = JSON.parse(readFileSync(festival, 'utf8'));
-	validatePlan(plan, { requireFutureStart: !dryRun });
+	festivalId = validatePlan(plan, { requireFutureStart: !dryRun }).Id;
 	execFileSync('dotnet', ['/app/rotationator/Rotationator.dll', 'festival', last, festival, out], { stdio: 'inherit' });
 } else {
 	execFileSync('dotnet', ['/app/rotationator/Rotationator.dll', 'generate', last, out,
@@ -70,14 +56,18 @@ if (festival) {
 if (dryRun) { console.log(`dry run: generated ${out}, not uploading`); process.exit(0); }
 
 const data = readFileSync(out);
-for (const app of apps) {
-	const { file } = await grpc.uploadFileWUP({
-		taskId, bossAppId: app, name: filename, type: 'AppData',
-		supportedCountries: [], supportedLanguages: [], attributes: {},
-		nameEqualsDataId: false, data, notifyOnNew: ['app'], notifyLed: false
-	});
-	if (!file) { console.error(`upload to ${app} failed`); process.exit(4); }
-	console.log(`${app}: created file with data ID ${file.dataId}`);
+if (festival) {
+	await publishFestival(boss, festivalId, data);
+} else {
+	for (const app of apps) {
+		const { file } = await grpc.uploadFileWUP({
+			taskId, bossAppId: app, name: filename, type: 'AppData',
+			supportedCountries: [], supportedLanguages: [], attributes: {},
+			nameEqualsDataId: false, data, notifyOnNew: ['app'], notifyLed: false
+		});
+		if (!file) { console.error(`upload to ${app} failed`); process.exit(4); }
+		console.log(`${app}: created file with data ID ${file.dataId}`);
+	}
 }
 renameSync(out, last);
 // The JSON twin of the schedule, for the Splatoon game server: it reads this file (the

@@ -7,8 +7,8 @@ Image `ghcr.io/openpak/rotationator` on tag. Runs as a oneshot unit fired by a s
 | `ROTATIONATOR_GRPC_APIKEY` | `PN_BOSS_CONFIG_GRPC_BOSS_SERVER_API_KEY` | nn-boss management key; the shared deploy `.env` already has it |
 | `ROTATIONATOR_GRPC_HOST` | `openpak-nn-boss:20081` | nn-boss gRPC |
 | `ROTATIONATOR_APP_IDS` | the three Splatoon ids | comma list of BOSS app ids |
-| `ROTATIONATOR_NPDI_URL` / `_HOST` | `http://openpak-nn-boss:20080` / `npdi.cdn.openpak.org` | only for the first-run download |
-| `ROTATIONATOR_WIIU_AES_KEY` / `_HMAC_KEY` | `PN_BOSS_CONFIG_BOSS_WIIU_*` | BOSS keys, only to decrypt the served file on the first run |
+| `ROTATIONATOR_NPDI_URL` / `_HOST` | `http://openpak-nn-boss:20080` / `npdi.cdn.openpak.org` | first-run download and festival texture checks |
+| `ROTATIONATOR_WIIU_AES_KEY` / `_HMAC_KEY` | `PN_BOSS_CONFIG_BOSS_WIIU_*` | BOSS keys, for first-run seeding and regional texture downloads on festival publication |
 | `ROTATIONATOR_PHASE_HOURS` / `_SCHEDULE_DAYS` | 4 / 30 | Rotationator options |
 | `ROTATIONATOR_DRY_RUN` | unset | `1` generates but does not upload |
 
@@ -94,20 +94,34 @@ container is not restarted for nothing. The volume does not exist until the firs
 Run a separate one-shot with the same network, BOSS settings and data volume.
 Mount a copy of the [sample plan](../deploy/festival.example.json) and set
 `ROTATIONATOR_FESTIVAL_PLAN` to its absolute container path. Choose a fresh
-positive festival ID, two distinct short team names (12 characters maximum),
+four-digit festival ID (1000–9999), two distinct short team names (12 characters maximum),
 three distinct stage IDs from 0 to 15 and four ordered UTC timestamps.
 The generator reads the previous Festival.byaml from optdat2, replaces its
 dates, teams, stages and news, and validates the output by reading it back.
-News uses the same English lines in every locale. Existing panel textures
-and team colours stay unchanged.
+News uses the same English lines in every locale. Artwork and team colours stay
+unchanged. Check that the existing design is suitable before publication.
+
+Both publishing paths fetch the latest HapTexture.bfres and PanelTexture.bfres
+for each region and check all six files before any upload. The game expects their
+internal names to contain the same four-digit ID as Festival.byaml. A mismatch can
+leave the Regular Battle lobby asking for news repeatedly. Only the ID fields in
+the supported BFRES string tables change. Unknown layouts stop publication.
+The publisher uploads changed textures before the event file in each region.
+These writes are sequential and can briefly expose mixed IDs. A network failure
+can leave a partial update. Retry the same plan before the start time, then verify
+all three files in each region. The reported data IDs refer to Festival.byaml.
+
+A dry run generates the event file only. It cannot certify the live textures.
+Run `node --test tests/*.test.mjs` for synthetic publication tests. After a Release
+build, `bash tests/festival.sh /path/to/Festival.byaml` checks UTF-8 byte offsets
+using an operator-provided template. It requires Bash, jq, Node and a writable TMPDIR.
 
 The default is a dry run to /data/festival-next.byaml. Review that file first.
 For a planned event, repeat with ROTATIONATOR_PUBLISH_FESTIVAL=1 and a future
-start. ROTATIONATOR_DRY_RUN=1 always vetoes uploads. The three regional uploads
-are sequential. If one fails, retry the same plan and verify all three data IDs.
+start. ROTATIONATOR_DRY_RUN=1 always vetoes uploads.
 Keep these options out of the weekly rotation timer. The festival uses separate
 files and never replaces schedule.json. OpenSplat reads the published event
-from BOSS starting at Announce. The console presentation still needs validation.
+from BOSS starting at Announce. Verify the news and the lobby on a current client.
 
 ## Internal Splatfest HTTP API (`openpak-rotationator-api`)
 
@@ -125,6 +139,6 @@ Routes:
 - `GET /healthz` — unauthenticated liveness check (`200 ok`)
 - `GET /internal/v1/festival/current` — latest festival published through the API (`{"current": ...}`)
 - `POST /internal/v1/festival/dry-run` — validates plan and runs `Rotationator.dll festival` into `/data/festival-next.byaml` without uploading (`requires X-Internal-Key`)
-- `POST /internal/v1/festival/publish` — validates future start, generates `Festival.byaml`, uploads to all three regional `optdat2` BOSS apps, updates `/data/festival-last.byaml` and `/data/festival-current.json` (`requires X-Internal-Key`)
+- `POST /internal/v1/festival/publish` — validates future start, generates `Festival.byaml`, synchronizes texture IDs and uploads to all three regional `optdat2` BOSS apps, updates `/data/festival-last.byaml` and `/data/festival-current.json` (`requires X-Internal-Key`)
 
 Concurrent festival runs are serialized in-process, and weekly rotation files (`last.byaml`, `schedule.json`) are never modified.
