@@ -108,3 +108,23 @@ are sequential. If one fails, retry the same plan and verify all three data IDs.
 Keep these options out of the weekly rotation timer. The festival uses separate
 files and never replaces schedule.json. OpenSplat reads the published event
 from BOSS starting at Announce. The console presentation still needs validation.
+
+## Internal Splatfest HTTP API (`openpak-rotationator-api`)
+
+For Pakka-driven dry-runs and staff-approved publishing, run the same image with
+`Exec=node /app/uploader/server.mjs` (see [`deploy/openpak-rotationator-api.container`](../deploy/openpak-rotationator-api.container)).
+Keep it strictly on the internal Podman network (`openpak.network`, no published port).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ROTATIONATOR_API_ADDR` | `0.0.0.0:20260` | internal HTTP listen address |
+| `ROTATIONATOR_API_KEY` | required (≥32 bytes) | shared `X-Internal-Key` secret with Pakka |
+
+Routes:
+
+- `GET /healthz` — unauthenticated liveness check (`200 ok`)
+- `GET /internal/v1/festival/current` — latest festival published through the API (`{"current": ...}`)
+- `POST /internal/v1/festival/dry-run` — validates plan and runs `Rotationator.dll festival` into `/data/festival-next.byaml` without uploading (`requires X-Internal-Key`)
+- `POST /internal/v1/festival/publish` — validates future start, generates `Festival.byaml`, uploads to all three regional `optdat2` BOSS apps, updates `/data/festival-last.byaml` and `/data/festival-current.json` (`requires X-Internal-Key`)
+
+Concurrent festival runs are serialized in-process, and weekly rotation files (`last.byaml`, `schedule.json`) are never modified.

@@ -19,6 +19,10 @@ BOSS app ids (`bb6tOEckvgZ50ciH`, `rjVlM7hUXPxmYQJh`, `zvGSM4kOrXpkKnpT`, task `
 call as `boss file create <app> schdat2 --name VSSetting.byaml --type AppData --notify-new app`.
 The new schedule is kept in `/data/last.byaml` for the next run.
 
+It also provides a Splatfest `Festival.byaml` generator (`festival` command) and an optional
+internal HTTP API (`uploader/server.mjs`) so Pakka can validate, dry-run, and publish
+staff-approved Wii U Splatfests to `optdat2` without holding BOSS keys.
+
 ## Run
 
 See [Deploy](docs/deploy.md). Settings are `ROTATIONATOR_*` environment variables, listed there.

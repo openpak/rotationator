@@ -3,6 +3,14 @@
 `git log` stays the source of truth; this file is the readable summary. The early history is
 the upstream project (Pretendo, MIT); OpenPak work starts at the fork commit.
 
+## v0.4.0 - 2026-12-14
+
+- Internal Splatfest HTTP API (`uploader/server.mjs`, `deploy/openpak-rotationator-api.container`, `X-Internal-Key` auth) exposing `/healthz`, `/internal/v1/festival/current`, `/internal/v1/festival/dry-run`, and `/internal/v1/festival/publish` for Pakka without exposing BOSS keys outside `rotationator`.
+
+## v0.3.0 - 2026-12-13
+
+- Generate and publish opt-in Wii U Splatfest schedules (`festival` command, `deploy/festival.example.json`, `ROTATIONATOR_FESTIVAL_PLAN` / `ROTATIONATOR_PUBLISH_FESTIVAL`).
+
 ## v0.2.3 - 2026-11-04
 
 - `generate` no longer throws "not supported yet" when no phase of the last file contains now: a file that starts in the future is extended from its own start, and a file whose phases are all over starts a fresh schedule at the phase boundary containing now.

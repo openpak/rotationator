@@ -1,0 +1,21 @@
+[Unit]
+Description=OpenPak Splatoon 1 Splatfest internal API (rotationator)
+Wants=openpak-nn-boss.service
+After=openpak-nn-boss.service
+
+[Container]
+ContainerName=openpak-rotationator-api
+Image=ghcr.io/openpak/rotationator:latest
+Exec=node /app/uploader/server.mjs
+AutoUpdate=registry
+Network=openpak.network
+EnvironmentFile=%h/openpak/deploy/.env
+EnvironmentFile=%h/openpak/deploy/splatfest.env
+Environment=ROTATIONATOR_API_ADDR=0.0.0.0:20260
+Volume=openpak-rotationator-data:/data
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

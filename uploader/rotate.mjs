@@ -2,11 +2,12 @@
 // upload it to nn-boss for every Splatoon BOSS app id (the same call as
 // `boss file create <app> schdat2 --name VSSetting.byaml --type AppData --notify-new app`).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, mkdirSync } from 'node:fs';
 import { request } from 'undici';
 import { createChannel, createClient, Metadata } from 'nice-grpc';
 import { BossServiceDefinition } from '@pretendonetwork/grpc/boss/v2/boss_service';
 import { decryptWiiU } from '@pretendonetwork/boss-crypto';
+import { ensureBossSeed, validatePlan } from './festival.mjs';
 
 const env = (k, d) => process.env[k]?.trim() || d;
 
@@ -31,28 +32,32 @@ const grpc = createClient(BossServiceDefinition, createChannel(grpcHost), {
 });
 
 // The previous schedule: our own last output if we have one, otherwise the newest
-// VSSetting.byaml nn-boss serves for the first app (it is encrypted, so this needs the BOSS keys once).
+// VSSetting.byaml (or Festival.byaml) nn-boss serves for the first app.
 if (!existsSync(last)) {
-	const aes = env('ROTATIONATOR_WIIU_AES_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_AES_KEY'));
-	const hmac = env('ROTATIONATOR_WIIU_HMAC_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_HMAC_KEY'));
-	if (!aes || !hmac) {
-		console.error(`no ${last} and no ROTATIONATOR_WIIU_AES_KEY/HMAC_KEY to decrypt the served file. ` +
-			`Put a plaintext VSSetting.byaml at ${last}, or supply the console-dumped BOSS keys.`);
+	try {
+		const res = await ensureBossSeed({
+			grpc,
+			appId: apps[0],
+			taskId,
+			filename,
+			targetPath: last,
+			npdiUrl,
+			npdiHost,
+			aes: env('ROTATIONATOR_WIIU_AES_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_AES_KEY')),
+			hmac: env('ROTATIONATOR_WIIU_HMAC_KEY', env('PN_BOSS_CONFIG_BOSS_WIIU_HMAC_KEY')),
+			requestFn: request,
+			decryptFn: decryptWiiU
+		});
+		if (res.seeded) console.log(`seeded ${last} from data ID ${res.dataId}`);
+	} catch (err) {
+		console.error(err.message);
 		process.exit(3);
 	}
-	const { files } = await grpc.listFilesWUP({ bossAppId: apps[0], taskId, any: true });
-	const f = files.filter(x => x.name === filename).sort((a, b) => Number(b.dataId - a.dataId))[0];
-	if (!f) { console.error('nn-boss has no ' + filename + ' to start from'); process.exit(3); }
-	const r = await request(`${npdiUrl}/p01/data/1/${f.bossAppId}/${f.dataId}/${f.hash}`, { headers: { Host: npdiHost } });
-	if (r.statusCode > 299) { console.error(`download failed: ${r.statusCode}`); process.exit(3); }
-	const enc = Buffer.from(await r.body.arrayBuffer());
-	writeFileSync(last, decryptWiiU(enc, aes, hmac).content);
-	console.log(`seeded ${last} from data ID ${f.dataId}`);
 }
 
 if (festival) {
 	const plan = JSON.parse(readFileSync(festival, 'utf8'));
-	if (!dryRun && !(Date.parse(plan.Start) > Date.now())) throw new Error('Festival start must be in the future');
+	validatePlan(plan, { requireFutureStart: !dryRun });
 	execFileSync('dotnet', ['/app/rotationator/Rotationator.dll', 'festival', last, festival, out], { stdio: 'inherit' });
 } else {
 	execFileSync('dotnet', ['/app/rotationator/Rotationator.dll', 'generate', last, out,
