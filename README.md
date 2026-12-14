@@ -31,3 +31,23 @@ See [Deploy](docs/deploy.md). Settings are `ROTATIONATOR_*` environment variable
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Original work copyright OatmealDome.
+
+## Offline legacy schedule fixture
+
+Use the .NET 8 CLI for a local parser test. Supply a new output path and a UTC start
+time, or omit `--start` to begin now.
+
+```sh
+dotnet build Rotationator -c Release
+bin=Rotationator/bin/Release/net8.0/Rotationator
+"$bin" legacy-fixture "$TMPDIR/legacy.byaml" --count 6
+"$bin" info "$TMPDIR/legacy.byaml"
+bash tests/legacy.sh
+```
+
+Set `TMPDIR` to a writable scratch directory first. The test also requires Bash and jq.
+The command writes a big-endian BYAML v1 container with schedule field `Version = 0`,
+1–32 four-hour phases, stage IDs 0–4, Turf War and Splat Zones. Posting is disabled.
+This synthetic schedule has no weapon unlocks. It checks serialization and reloads
+every phase. It does not certify game acceptance or publish a BOSS task. Keep the
+fixture outside the production rotation directory. Never substitute it for a live schedule.

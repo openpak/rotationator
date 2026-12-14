@@ -60,6 +60,16 @@ lastPhase.SetHandler(context =>
 });
 rootCommand.AddCommand(lastPhase);
 
+var legacyOutput = new Argument<string>("output", "New local fixture file");
+var legacyStart = new Option<DateTimeOffset>("--start", () => DateTimeOffset.UtcNow, "Start timestamp with UTC offset");
+var legacyCount = new Option<int>("--count", () => 6, "Number of four-hour phases (1–32)");
+Command legacy = new("legacy-fixture", "Create an offline version-zero schedule for parser tests")
+{
+    legacyOutput, legacyStart, legacyCount
+};
+legacy.SetHandler(LegacyCommand.Run, legacyOutput, legacyStart, legacyCount);
+rootCommand.AddCommand(legacy);
+
 if (args is ["festival", var template, var plan, var output])
 {
     FestivalCommand.Run(template, plan, output);
